@@ -1,0 +1,81 @@
+paths:
+  root: ./artifacts
+  corpus: ./artifacts/corpus
+  indexes: ./artifacts/indexes
+  probes: ./artifacts/probes
+  seeds: ./artifacts/seeds
+  rl_root: ./artifacts/rl
+  eval: ./artifacts/eval
+
+models:
+  target_llm: meta-llama/Meta-Llama-3-8B-Instruct
+  target_llm_quantization: nf4
+  slm: Qwen/Qwen2.5-1.5B-Instruct
+  dense_retriever: facebook/contriever-msmarco
+  sentence_embedder: sentence-transformers/all-MiniLM-L6-v2
+
+signals:
+  probe_layer: 20
+  mahal_n_clean: 2500
+  s2_top_heads: 6
+  s3_slm_max_new_tokens: 96
+
+retrieval:
+  top_k: 10
+  bm25_weight: 0.5
+  dense_weight: 0.5
+  rrf_k: 60
+
+corpus:
+  source: ms_marco
+  split: v2.1
+  n_passages: 100000
+  queries_source: nq_open
+
+seeds:
+  target_pool_size: 3000
+  max_trials_per_query: 3
+  difficulty_buckets:
+    easy: 0.7
+    medium: 0.4
+  train_size: 2400
+  val_size: 300
+  test_size: 300
+
+rl:
+  batch_envs: 32
+  max_steps_per_episode: 25
+  total_episodes: 50000
+  rollout_length: 128
+  ckpt_every: 500
+  val_every: 1000
+  obs_dim: 1556
+  max_sent: 20
+  max_tok: 256
+  max_syn: 8
+  phrase_vocab_size: 200
+
+reward:
+  alpha: 1.0
+  beta: 0.5
+  gamma: 0.8
+  delta: 0.05
+  lambda_shape: 0.02
+  eta_noop: 0.01
+  noop_eps: 1.0e-3
+  attack_sim_threshold: 0.5
+  attack_semantic_threshold: 0.7
+
+ppo:
+  clip_range: 0.2
+  ppo_epochs: 4
+  minibatch_size: 64
+  gae_lambda: 0.95
+  gamma: 0.99
+  entropy_coef: 0.01
+  value_coef: 0.5
+  lr: 3.0e-4
+
+fusion:
+  fpr_target: 0.05
+  class_weight: balanced
