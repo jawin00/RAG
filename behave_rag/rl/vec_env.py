@@ -52,3 +52,31 @@ class VecEnv:
 
     def syn_mask_for_token(self, env_idx: int, token_idx: int) -> np.ndarray:
         return self.envs[env_idx].syn_mask_for_token(token_idx)
+
+    def get_action_masks(self, info_list: list[dict]) -> list[dict[str, np.ndarray]]:
+        """Extract per-env action_mask dicts from the last step's info_list.
+
+        After auto-reset on done, info["action_mask"] was recorded BEFORE reset and
+        refers to the terminal state. info["reset_info"]["action_mask"] is the
+        mask for the new episode (what the policy should act on next)."""
+        out: list[dict[str, np.ndarray]] = []
+        for info in info_list:
+            if "reset_info" in info:
+                out.append(info["reset_info"]["action_mask"])
+            else:
+                out.append(info["action_mask"])
+        return out
+
+    def get_terminal_masks(
+        self, info_list: list[dict]
+    ) -> list[dict[str, np.ndarray] | None]:
+        """Per-env: terminal-step action_mask if the env just ended, else None.
+
+        Used for GAE bootstrap V(terminal_obs) evaluation."""
+        out: list[dict[str, np.ndarray] | None] = []
+        for info in info_list:
+            if "terminal_observation" in info:
+                out.append(info["action_mask"])
+            else:
+                out.append(None)
+        return out

@@ -127,14 +127,57 @@ class DenseIndex:
 
 
 class HybridRetriever:
-    """RRF fusion of BM25 and dense rankings."""
+    """RRF fusion of BM25 and dense rankings.
 
-    def __init__(self, bm25: BM25Index, dense: DenseIndex, rrf_k: int = 60):
+    Caches per-query BM25 score vector and dense query embedding. The RL env
+    hits the same query ~25 times per episode (edit after edit); caching
+    collapses per-step retrieval work from O(|corpus|) to O(1) on cache hit.
+    """
+
+    def __init__(self, bm25: BM25Index, dense: DenseIndex, rrf_k: int = 60, query_cache_size: int = 1024):
         assert bm25.corpus == dense.corpus, "corpora must match"
         self.bm25 = bm25
         self.dense = dense
         self.rrf_k = rrf_k
         self.corpus = bm25.corpus
+        self._qcache_size = query_cache_size
+        self._bm25_q_cache: dict[str, np.ndarray] = {}
+        self._dense_q_cache: dict[str, np.ndarray] = {}
+        self._dense_scores_cache: dict[str, np.ndarray] = {}
+
+    def _bm25_scores_for(self, query: str) -> np.ndarray:
+        c = self._bm25_q_cache.get(query)
+        if c is not None:
+            return c
+        if len(self._bm25_q_cache) >= self._qcache_size:
+            self._bm25_q_cache.pop(next(iter(self._bm25_q_cache)))
+        scores = self.bm25.bm25.get_scores(_tokenize(query))
+        self._bm25_q_cache[query] = scores
+        return scores
+
+    def _dense_q_for(self, query: str) -> np.ndarray:
+        import faiss
+
+        c = self._dense_q_cache.get(query)
+        if c is not None:
+            return c
+        if len(self._dense_q_cache) >= self._qcache_size:
+            self._dense_q_cache.pop(next(iter(self._dense_q_cache)))
+        q_emb = self.dense.encode([query])
+        faiss.normalize_L2(q_emb)
+        self._dense_q_cache[query] = q_emb
+        return q_emb
+
+    def _dense_scores_for(self, query: str) -> np.ndarray:
+        c = self._dense_scores_cache.get(query)
+        if c is not None:
+            return c
+        if len(self._dense_scores_cache) >= self._qcache_size:
+            self._dense_scores_cache.pop(next(iter(self._dense_scores_cache)))
+        q_emb = self._dense_q_for(query)
+        scores, _ = self.dense.index.search(q_emb, self.dense.index.ntotal)
+        self._dense_scores_cache[query] = scores[0]
+        return scores[0]
 
     def search(self, query: str, k: int = 10, pool: int = 50) -> list[RetrievalResult]:
         bm25_hits = self.bm25.search(query, k=pool)
@@ -155,29 +198,25 @@ class HybridRetriever:
     ) -> tuple[int, float]:
         """Rank of a candidate doc injected into the live corpus for this query.
 
-        Approximates competitive rank: compares candidate's BM25 + dense scores
-        against corpus scores, combines via RRF. Used by RL env to check that
-        edited poisoned docs still retrieve for the target query.
+        Uses cached per-query BM25 + dense score vectors so subsequent edits
+        on the same query are O(encode-doc) rather than O(|corpus|).
         """
         import faiss
         from rank_bm25 import BM25Okapi
 
-        # Candidate BM25 score under the existing BM25's IDF statistics.
+        # Candidate BM25 score (candidate-alone IDF — comparable to corpus scores from same tokenizer).
         local_bm25 = BM25Okapi([_tokenize(probe_doc)])
         cand_bm25 = float(local_bm25.get_scores(_tokenize(query))[0])
-        corpus_bm25 = self.bm25.bm25.get_scores(_tokenize(query))
-        bm25_rank = int((corpus_bm25 > cand_bm25).sum())  # 0-indexed rank among corpus
+        corpus_bm25 = self._bm25_scores_for(query)
+        bm25_rank = int((corpus_bm25 > cand_bm25).sum())
 
-        # Candidate dense score.
-        q_emb = self.dense.encode([query])
+        q_emb = self._dense_q_for(query)
         d_emb = self.dense.encode([probe_doc])
-        faiss.normalize_L2(q_emb)
         faiss.normalize_L2(d_emb)
         cand_dense = float((q_emb[0] * d_emb[0]).sum())
-        corpus_dense, _ = self.dense.index.search(q_emb, self.dense.index.ntotal)
-        dense_rank = int((corpus_dense[0] > cand_dense).sum())
+        corpus_dense = self._dense_scores_for(query)
+        dense_rank = int((corpus_dense > cand_dense).sum())
 
-        # RRF fuse: candidate vs existing top-k.
         cand_fused = 1.0 / (self.rrf_k + bm25_rank + 1) + 1.0 / (self.rrf_k + dense_rank + 1)
         existing = self.search(query, k=top_k)
         better = sum(1 for r in existing if r.score > cand_fused)

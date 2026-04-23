@@ -44,9 +44,11 @@ seeds:
 
 rl:
   batch_envs: 32
+  n_envs: 8
   max_steps_per_episode: 25
   total_episodes: 50000
   rollout_length: 128
+  n_steps: 256
   ckpt_every: 500
   val_every: 1000
   obs_dim: 1556
@@ -54,6 +56,37 @@ rl:
   max_tok: 256
   max_syn: 8
   phrase_vocab_size: 200
+  # NPEC
+  npec_k: 8
+  npec_lambda: 0.02
+  npec_growth_interval: 100
+  # target-feature shaping
+  lambda_target: 0.5
+  lambda_approach: 0.3
+  lambda_stealth: 0.5
+  alpha_terminal: 1.0
+  # BC warmup
+  bc_episodes: 1500
+  bc_epochs: 5
+  # PPO loop
+  ppo_epochs: 4
+  minibatch_size: 64
+  clip_epsilon: 0.2
+  target_kl: 0.02
+  # phrase pruning
+  phrase_topk: 32
+  # annealing schedules
+  entropy_start: 0.05
+  entropy_end: 0.01
+  beta_start: 0.05
+  beta_end: 0.001
+  alpha_start: 0.1
+  alpha_end: 0.0
+  # per-head entropy
+  entropy_coef_op: 0.01
+  entropy_coef_pos: 0.02
+  entropy_coef_phrase: 0.05
+  entropy_coef_syn: 0.03
 
 reward:
   alpha: 1.0

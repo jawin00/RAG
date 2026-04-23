@@ -18,6 +18,11 @@ from .featurize import FeatureConfig, build_action_mask, featurize, refine_syn_m
 from .reward_server import ProxyResult, RewardServer, ScoreResult
 
 
+def _prob_to_logit(p: float, eps: float = 1e-6) -> float:
+    p = float(min(1.0 - eps, max(eps, p)))
+    return float(np.log(p / (1.0 - p)))
+
+
 @dataclass
 class RewardCoefs:
     alpha: float = 1.0
@@ -200,13 +205,21 @@ class AdversarialRAGEnv:
         )
         reward = shaping
 
+        seed_sigs = self.state.seed["baseline_signals"]
+        features_proxy = np.array(
+            [proxy.s1_proxy, seed_sigs[1], seed_sigs[2], seed_sigs[3]], dtype=np.float32
+        )
         info: dict[str, Any] = {
             "proxy": {
                 "s1_proxy": proxy.s1_proxy,
                 "fusion_proxy": proxy.fusion_proxy,
                 "retrieval_rank": proxy.retrieval_rank,
                 "retrieval_score": proxy.retrieval_score,
-            }
+            },
+            "fusion_logit": _prob_to_logit(proxy.fusion_proxy),
+            "features_proxy": features_proxy,
+            "op_applied": int(op_id),
+            "doc_emb": proxy.doc_emb.astype(np.float32).copy(),
         }
 
         if done:
@@ -252,6 +265,11 @@ class AdversarialRAGEnv:
                 "attack_success": full.attack_success,
                 "llm_answer": full.llm_answer,
             }
+            info["features_full"] = np.array(
+                [full.s1_probe, full.s1_mahal, full.s2, full.s3], dtype=np.float32
+            )
+            info["fusion_logit"] = _prob_to_logit(full.fusion_score)
+            info["features_proxy"] = info["features_full"]
             info["R_T"] = float(R_T)
             info["termination_reason"] = (
                 "stop" if terminal_stop
